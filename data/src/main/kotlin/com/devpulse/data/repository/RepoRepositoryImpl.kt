@@ -112,8 +112,8 @@ class RepoRepositoryImpl @Inject constructor(
             )
         )
         val finalRepoName = updatedDto.name
-        if (request.topics != null) {
-            api.replaceTopics(owner, finalRepoName, UpdateTopicsBodyDto(request.topics))
+        request.topics?.let { topics ->
+            api.replaceTopics(owner, finalRepoName, UpdateTopicsBodyDto(topics))
         }
         val isPinned = repoDao.isPinned(updatedDto.fullName)
         val domain = updatedDto.toDomain(isPinned = isPinned)
@@ -224,17 +224,18 @@ class RepoRepositoryImpl @Inject constructor(
         require(request.commitMessage.isNotBlank()) { "Commit message is required" }
         require(request.changes.isNotEmpty()) { "No changes to commit" }
 
-        val targetBranch = if (!request.newBranchName.isNullOrBlank()) {
+        val requestedNewBranch = request.newBranchName?.trim()?.takeIf { it.isNotEmpty() }
+        val targetBranch = if (requestedNewBranch != null) {
             val baseRef = api.getBranchRef(request.owner, request.repo, request.branch)
             api.createRef(
                 request.owner,
                 request.repo,
                 CreateRefBodyDto(
-                    ref = "refs/heads/${request.newBranchName.trim()}",
+                    ref = "refs/heads/$requestedNewBranch",
                     sha = baseRef.obj.sha
                 )
             )
-            request.newBranchName.trim()
+            requestedNewBranch
         } else {
             request.branch
         }

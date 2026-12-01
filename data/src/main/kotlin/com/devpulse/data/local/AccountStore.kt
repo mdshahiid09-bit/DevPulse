@@ -204,8 +204,9 @@ class AccountStore @Inject constructor(
             prefs[Keys.CI_ALERTS] = updated.ciAlertsEnabled
             prefs[Keys.POLL_INTERVAL] = updated.pollIntervalMinutes
             prefs[Keys.AUTO_CHECK_UPDATES] = updated.autoCheckUpdates
-            if (updated.pinnedWidgetRepoFullName != null) {
-                prefs[Keys.PINNED_WIDGET_REPO] = updated.pinnedWidgetRepoFullName
+            val pinnedRepo = updated.pinnedWidgetRepoFullName
+            if (pinnedRepo != null) {
+                prefs[Keys.PINNED_WIDGET_REPO] = pinnedRepo
             } else {
                 prefs.remove(Keys.PINNED_WIDGET_REPO)
             }
