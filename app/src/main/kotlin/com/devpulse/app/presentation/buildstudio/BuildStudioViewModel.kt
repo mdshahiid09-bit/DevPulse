@@ -9,6 +9,7 @@ import com.devpulse.data.local.AccountStore
 import com.devpulse.domain.model.CommitPushRequest
 import com.devpulse.domain.model.FileEditChange
 import com.devpulse.domain.model.RepoBranch
+import com.devpulse.domain.model.RepoContentItem
 import com.devpulse.domain.model.Repository
 import com.devpulse.domain.model.WorkflowArtifact
 import com.devpulse.domain.model.WorkflowDefinition
@@ -143,7 +144,7 @@ class BuildStudioViewModel @Inject constructor(
         _uiState.update { it.copy(isDetecting = true) }
         val rootItems = repoRepository.getContents(repo.ownerLogin, repo.name, "", branch).getOrDefault(emptyList())
         val hasWrapper = rootItems.any { it.name == "gradlew" }
-        val hasApp = rootItems.any { it.isDirectory && it.name == "app" }
+        val hasApp = rootItems.any { it.type == RepoContentItem.ContentType.DIR && it.name == "app" }
 
         var appId: String? = null
         var versionName: String? = null
@@ -209,11 +210,9 @@ class BuildStudioViewModel @Inject constructor(
                 CommitPushRequest(
                     owner = repo.ownerLogin,
                     repo = repo.name,
-                    baseBranch = branch,
-                    targetBranch = branch,
-                    createNewBranch = false,
+                    branch = branch,
                     commitMessage = "ci: configure DevPulse Android cloud build workflow",
-                    changes = listOf(FileEditChange(path = workflowPath, newContent = yaml))
+                    changes = listOf(FileEditChange(path = workflowPath, content = yaml))
                 )
             )
             if (commitRes.isFailure) {

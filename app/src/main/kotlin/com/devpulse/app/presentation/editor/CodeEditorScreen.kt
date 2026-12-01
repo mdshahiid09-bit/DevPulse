@@ -81,6 +81,7 @@ import com.devpulse.core.ui.components.ConfirmDangerDialog
 import com.devpulse.core.ui.components.ErrorStateView
 import com.devpulse.core.ui.components.ShimmerLoadingList
 import com.devpulse.core.ui.components.SyntaxHighlightVisualTransformation
+import com.devpulse.domain.model.RepoContentItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -317,7 +318,7 @@ fun CodeEditorScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(devColors.codeSurface)
+                            .background(devColors.codeBackground)
                             .verticalScroll(verticalScrollState)
                             .padding(vertical = 8.dp)
                     ) {
@@ -438,11 +439,12 @@ fun CodeEditorScreen(
                         }
                     } else {
                         items(uiState.remoteFiles, key = { it.path }) { item ->
+                            val isDir = item.type == RepoContentItem.ContentType.DIR
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (item.isDirectory) viewModel.loadExplorer(item.path)
+                                        if (isDir) viewModel.loadExplorer(item.path)
                                         else viewModel.openFileTab(item.path)
                                     }
                                     .padding(vertical = 10.dp, horizontal = 8.dp),
@@ -450,9 +452,9 @@ fun CodeEditorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
-                                    if (item.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
+                                    if (isDir) Icons.Rounded.Folder else Icons.Rounded.Description,
                                     contentDescription = null,
-                                    tint = if (item.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = if (isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }

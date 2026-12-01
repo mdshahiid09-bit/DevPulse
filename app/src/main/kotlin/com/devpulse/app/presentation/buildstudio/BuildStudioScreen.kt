@@ -299,7 +299,7 @@ fun BuildStudioScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("${run.name} #${run.runNumber}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${run.branch ?: "main"} • ${run.headSha.take(7)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${run.branch ?: "main"} • ${run.commitSha.take(7)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             WorkflowStatusBadge(run.status, run.conclusion)
                         }

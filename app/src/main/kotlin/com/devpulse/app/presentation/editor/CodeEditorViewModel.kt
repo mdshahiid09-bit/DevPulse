@@ -385,15 +385,14 @@ class CodeEditorViewModel @Inject constructor(
                 val request = CommitPushRequest(
                     owner = owner,
                     repo = repo,
-                    baseBranch = state.branch,
-                    targetBranch = if (createNewBranch) newBranchName.trim() else state.branch,
-                    createNewBranch = createNewBranch,
+                    branch = state.branch,
+                    newBranchName = if (createNewBranch) newBranchName.trim() else null,
                     commitMessage = commitMessage.trim(),
                     changes = targetTabs.map {
-                        FileEditChange(path = it.path, newContent = it.content, deleteFile = false)
+                        FileEditChange(path = it.path, content = it.content, delete = false)
                     },
                     createPullRequest = createNewBranch && openPullRequest,
-                    pullRequestTitle = commitMessage.trim()
+                    prTitle = commitMessage.trim()
                 )
                 repoRepository.commitAndPush(request)
                     .onSuccess { res ->
@@ -442,11 +441,9 @@ class CodeEditorViewModel @Inject constructor(
                 val request = CommitPushRequest(
                     owner = owner,
                     repo = repo,
-                    baseBranch = state.branch,
-                    targetBranch = state.branch,
-                    createNewBranch = false,
+                    branch = state.branch,
                     commitMessage = commitMessage.ifBlank { "Delete ${active.path}" },
-                    changes = listOf(FileEditChange(path = active.path, newContent = null, deleteFile = true))
+                    changes = listOf(FileEditChange(path = active.path, content = "", delete = true))
                 )
                 repoRepository.commitAndPush(request)
                     .onSuccess {
