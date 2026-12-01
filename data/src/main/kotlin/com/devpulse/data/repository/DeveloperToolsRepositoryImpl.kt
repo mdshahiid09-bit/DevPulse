@@ -73,7 +73,7 @@ class DeveloperToolsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun updatePullRequestState(owner: String, repo: String, prNumber: Int, state: String): Result<PullRequest> = runCatching {
-        api.updatePullRequest(owner, repo, prNumber, UpdatePullRequestBodyDto(state = state)).toDomain()
+        api.updatePullRequest(owner, repo, prNumber, UpdatePullRequestBodyDto(state = state)).toDomain("$owner/$repo")
     }
 
     override suspend fun deleteRelease(owner: String, repo: String, releaseId: Long): Result<Unit> = runCatching {

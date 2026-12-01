@@ -267,7 +267,7 @@ class LocalGitRepositoryImpl @Inject constructor(
     override suspend fun getBranches(workspacePath: String): Result<List<String>> = withContext(Dispatchers.IO) {
         runCatching {
             Git.open(File(workspacePath)).use { git ->
-                git.branchList().setListMode(ListBranchCommand.ListMode.LOCAL).call()
+                git.branchList().call()
                     .map { it.name.removePrefix("refs/heads/") }
                     .sorted()
             }
