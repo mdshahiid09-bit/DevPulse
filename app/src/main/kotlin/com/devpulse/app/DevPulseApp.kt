@@ -35,7 +35,7 @@ class DevPulseApp : Application(), Configuration.Provider {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CiAlertWorker.CHANNEL_ID,
-                "GitHub Actions CI Alerts",
+                "GitHub Actions CI Alert",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Alerts when repository workflows fail or recover"
