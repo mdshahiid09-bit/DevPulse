@@ -8,6 +8,7 @@
 -dontwarn retrofit2.**
 -dontwarn org.eclipse.jgit.**
 -dontwarn org.bouncycastle.**
+-dontwarn org.slf4j.**
 -dontwarn java.lang.management.**
 -dontwarn javax.naming.**
 -keep class org.eclipse.jgit.** { *; }
