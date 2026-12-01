@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -87,6 +88,7 @@ fun AuthScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showToken by remember { mutableStateOf(false) }
+    var accountPendingDelete by remember { mutableStateOf<com.devpulse.domain.model.GitHubAccount?>(null) }
 
     LaunchedEffect(pendingOAuthCode) {
         if (!pendingOAuthCode.isNullOrBlank()) {
@@ -281,6 +283,9 @@ fun AuthScreen(
                                     ) {
                                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                         Text("Waiting for browser authorization...", style = MaterialTheme.typography.bodySmall)
+                                        TextButton(onClick = viewModel::cancelDeviceFlow) {
+                                            Text("Cancel")
+                                        }
                                     }
                                 }
                             }
@@ -300,17 +305,9 @@ fun AuthScreen(
                     OutlinedTextField(
                         value = uiState.oauthClientId,
                         onValueChange = viewModel::onClientIdChange,
-                        label = { Text("GitHub OAuth Client ID") },
+                        label = { Text("GitHub OAuth / GitHub App Client ID") },
+                        supportingText = { Text("Uses PKCE (S256) — no client secret stored in APK. Callback: devpulse://oauth-callback") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = uiState.oauthClientSecret,
-                        onValueChange = viewModel::onClientSecretChange,
-                        label = { Text("GitHub OAuth Client Secret") },
-                        supportingText = { Text("Callback URL: devpulse://oauth-callback") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
@@ -319,11 +316,15 @@ fun AuthScreen(
                                 scope.launch { snackbarHostState.showSnackbar("Enter OAuth Client ID first") }
                                 return@Button
                             }
+                            val pkce = viewModel.preparePkceBrowserAuth()
                             val authUrl = Uri.parse("https://github.com/login/oauth/authorize")
                                 .buildUpon()
                                 .appendQueryParameter("client_id", uiState.oauthClientId.trim())
                                 .appendQueryParameter("redirect_uri", "devpulse://oauth-callback")
                                 .appendQueryParameter("scope", "repo workflow delete_repo read:org notifications gist")
+                                .appendQueryParameter("state", pkce.state)
+                                .appendQueryParameter("code_challenge", pkce.codeChallenge)
+                                .appendQueryParameter("code_challenge_method", "S256")
                                 .build()
                             runCatching {
                                 CustomTabsIntent.Builder().build().launchUrl(context, authUrl)
@@ -335,7 +336,7 @@ fun AuthScreen(
                     ) {
                         Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Authorize in Browser")
+                        Text("Authorize in Browser (PKCE)")
                     }
                 }
             }
@@ -397,7 +398,7 @@ fun AuthScreen(
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
-                                IconButton(onClick = { viewModel.removeAccount(acc.id) }) {
+                                IconButton(onClick = { accountPendingDelete = acc }) {
                                     Icon(Icons.Rounded.Delete, contentDescription = "Remove account")
                                 }
                             }
@@ -405,6 +406,27 @@ fun AuthScreen(
                     }
                 }
             }
+        }
+
+        accountPendingDelete?.let { acc ->
+            AlertDialog(
+                onDismissRequest = { accountPendingDelete = null },
+                title = { Text("Disconnect @${acc.login}?") },
+                text = { Text("This will remove the saved encrypted token for @${acc.login} from this device.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.removeAccount(acc.id)
+                        accountPendingDelete = null
+                    }) {
+                        Text("Disconnect", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { accountPendingDelete = null }) {
+                        Text("Cancel")
+                    }
+                }
+            )
         }
     }
 }

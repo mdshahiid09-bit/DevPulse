@@ -4,6 +4,7 @@ import com.devpulse.data.local.AccountStore
 import com.devpulse.data.remote.GitHubApiService
 import com.devpulse.domain.model.AuthMethod
 import com.devpulse.domain.model.DeviceCodeChallenge
+import com.devpulse.domain.model.DeviceFlowPollResult
 import com.devpulse.domain.model.GitHubAccount
 import com.devpulse.domain.model.TokenValidationResult
 import com.devpulse.domain.repository.AuthRepository
@@ -23,6 +24,14 @@ class AuthRepositoryImpl @Inject constructor(
     override suspend fun loginWithPat(token: String, hostUrl: String): Result<TokenValidationResult> = runCatching {
         val cleanToken = token.trim()
         require(cleanToken.isNotBlank()) { "Access token cannot be empty" }
+        val cleanHost = hostUrl.trimEnd('/').ifBlank { "https://api.github.com" }
+        require(
+            cleanHost.startsWith("https://") ||
+                cleanHost.startsWith("http://localhost") ||
+                cleanHost.startsWith("http://127.0.0.1")
+        ) {
+            "API Host URL must use HTTPS"
+        }
         val response = api.getAuthenticatedUser(authOverride = "Bearer $cleanToken")
         if (!response.isSuccessful) {
             throw IllegalStateException("GitHub rejected token (${response.code()}): ${response.message()}")
@@ -64,7 +73,7 @@ class AuthRepositoryImpl @Inject constructor(
         )
     }
 
-    override suspend fun pollDeviceFlowToken(clientId: String, deviceCode: String): Result<TokenValidationResult?> = runCatching {
+    override suspend fun pollDeviceFlowToken(clientId: String, deviceCode: String): Result<DeviceFlowPollResult> = runCatching {
         val tokenRes = api.pollDeviceToken(clientId = clientId.trim(), deviceCode = deviceCode)
         when {
             !tokenRes.accessToken.isNullOrBlank() -> {
@@ -73,27 +82,30 @@ class AuthRepositoryImpl @Inject constructor(
                     scopeHeader = tokenRes.scope,
                     method = AuthMethod.DEVICE_FLOW
                 )
-                validated
+                DeviceFlowPollResult.Authorized(validated)
             }
-            tokenRes.error == "authorization_pending" || tokenRes.error == "slow_down" -> null
+            tokenRes.error == "authorization_pending" -> DeviceFlowPollResult.Pending
+            tokenRes.error == "slow_down" -> DeviceFlowPollResult.SlowDown
+            tokenRes.error == "expired_token" -> throw IllegalStateException("Device code expired. Please generate a new code.")
+            tokenRes.error == "access_denied" -> throw IllegalStateException("Authorization was cancelled or denied in browser.")
             !tokenRes.error.isNullOrBlank() -> {
                 throw IllegalStateException(tokenRes.errorDescription ?: tokenRes.error)
             }
-            else -> null
+            else -> DeviceFlowPollResult.Pending
         }
     }
 
     override suspend fun exchangeOAuthCode(
         clientId: String,
-        clientSecret: String,
         code: String,
-        redirectUri: String
+        redirectUri: String,
+        codeVerifier: String
     ): Result<TokenValidationResult> = runCatching {
         val tokenRes = api.exchangeOAuthCode(
             clientId = clientId.trim(),
-            clientSecret = clientSecret.trim(),
             code = code.trim(),
-            redirectUri = redirectUri
+            redirectUri = redirectUri,
+            codeVerifier = codeVerifier
         )
         val accessToken = tokenRes.accessToken
             ?: throw IllegalStateException(tokenRes.errorDescription ?: tokenRes.error ?: "OAuth token exchange failed")

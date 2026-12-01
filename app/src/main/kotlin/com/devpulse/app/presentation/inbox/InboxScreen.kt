@@ -29,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -42,6 +43,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,10 +53,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.devpulse.core.theme.MonospaceCodeStyle
+import com.devpulse.core.ui.components.ConfirmDangerDialog
 import com.devpulse.core.ui.components.EmptyStateView
 import com.devpulse.core.ui.components.ErrorStateView
 import com.devpulse.core.ui.components.OfflineBanner
@@ -168,6 +172,11 @@ fun InboxScreen(
                 }
             }
 
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = { viewModel.refresh(isPullRefresh = true) },
+                modifier = Modifier.fillMaxSize()
+            ) {
             when (uiState.selectedTab) {
                 InboxTab.PULL_REQUESTS -> {
                     when (val state = uiState.prsState) {
@@ -185,9 +194,9 @@ fun InboxScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text("${pr.repoFullName} #${pr.number}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                            Text(pr.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                            Text("by @${pr.authorLogin} • ${pr.state}", style = MaterialTheme.typography.bodySmall)
+                                            Text("${pr.repoFullName} #${pr.number}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(pr.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text("by @${pr.authorLogin} • ${pr.state}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -258,12 +267,14 @@ fun InboxScreen(
                     }
                 }
             }
+            } // end PullToRefreshBox
         }
     }
 
     uiState.activePr?.let { pr ->
         var reviewBody by remember { mutableStateOf("") }
         var mergeMethod by remember { mutableStateOf(PullRequestMergeMethod.SQUASH) }
+        var showClosePrConfirm by remember { mutableStateOf(false) }
         ModalBottomSheet(onDismissRequest = viewModel::closePrDetail) {
             Column(
                 modifier = Modifier
@@ -276,6 +287,9 @@ fun InboxScreen(
                 Text(pr.title, style = MaterialTheme.typography.titleLarge)
                 if (pr.body.isNotBlank()) Text(pr.body, style = MaterialTheme.typography.bodyMedium)
 
+                if (uiState.isLoadingDetail) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
                 Text("Changed Files (${uiState.activePrFiles.size})", style = MaterialTheme.typography.titleMedium)
                 uiState.activePrFiles.forEach { file ->
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -325,13 +339,33 @@ fun InboxScreen(
                 ) {
                     Text("Merge Pull Request")
                 }
+                OutlinedButton(
+                    onClick = { showClosePrConfirm = true },
+                    enabled = !uiState.isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (pr.state == "open") "Close Pull Request" else "Reopen Pull Request")
+                }
                 Spacer(Modifier.height(20.dp))
             }
+        }
+        if (showClosePrConfirm) {
+            ConfirmDangerDialog(
+                title = "${if (pr.state == "open") "Close" else "Reopen"} PR #${pr.number}?",
+                message = "Are you sure you want to ${if (pr.state == "open") "close" else "reopen"} ${pr.title}?",
+                confirmLabel = if (pr.state == "open") "Close PR" else "Reopen PR",
+                onDismiss = { showClosePrConfirm = false },
+                onConfirm = {
+                    showClosePrConfirm = false
+                    viewModel.closePullRequest(pr)
+                }
+            )
         }
     }
 
     uiState.activeIssue?.let { issue ->
         var commentText by remember { mutableStateOf("") }
+        var showCloseIssueConfirm by remember { mutableStateOf(false) }
         ModalBottomSheet(onDismissRequest = viewModel::closeIssueDetail) {
             Column(
                 modifier = Modifier
@@ -343,9 +377,26 @@ fun InboxScreen(
                 Text("${issue.repoFullName} #${issue.number} (${issue.state})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Text(issue.title, style = MaterialTheme.typography.titleLarge)
                 if (issue.body.isNotBlank()) Text(issue.body, style = MaterialTheme.typography.bodyMedium)
+                if (uiState.isLoadingDetail) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
 
-                OutlinedButton(onClick = viewModel::toggleIssueState) {
+                OutlinedButton(onClick = {
+                    if (issue.state == "open") showCloseIssueConfirm = true else viewModel.toggleIssueState()
+                }) {
                     Text(if (issue.state == "open") "Close Issue" else "Reopen Issue")
+                }
+                if (showCloseIssueConfirm) {
+                    ConfirmDangerDialog(
+                        title = "Close Issue #${issue.number}?",
+                        message = "Are you sure you want to close ${issue.title}?",
+                        confirmLabel = "Close Issue",
+                        onDismiss = { showCloseIssueConfirm = false },
+                        onConfirm = {
+                            showCloseIssueConfirm = false
+                            viewModel.toggleIssueState()
+                        }
+                    )
                 }
 
                 Text("Comments (${uiState.activeIssueComments.size})", style = MaterialTheme.typography.titleMedium)

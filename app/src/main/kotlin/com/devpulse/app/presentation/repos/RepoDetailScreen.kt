@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -39,6 +41,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -52,6 +55,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -143,6 +147,15 @@ fun RepoDetailScreen(
                 is AsyncState.Empty -> EmptyStateView(repoState.title, repoState.message)
                 is AsyncState.Success -> {
                     val repo = repoState.data
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = { viewModel.loadAll(isPullRefresh = true) },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                    if (uiState.isLoadingTab) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                     Column(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -193,10 +206,20 @@ fun RepoDetailScreen(
                                     tint = if (repo.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            IconButton(onClick = viewModel::toggleWatch) {
+                                Icon(
+                                    if (uiState.isWatching) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = if (uiState.isWatching) "Unwatch" else "Watch",
+                                    tint = if (uiState.isWatching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             IconButton(onClick = viewModel::forkRepo) {
                                 Icon(Icons.Rounded.CallSplit, contentDescription = "Fork")
                             }
-                            IconButton(onClick = { clipboard.setText(AnnotatedString(repo.cloneUrl)) }) {
+                            IconButton(onClick = {
+                                clipboard.setText(AnnotatedString(repo.cloneUrl))
+                                viewModel.showSnackbar("Copied clone URL")
+                            }) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy clone URL")
                             }
                         }
@@ -464,6 +487,8 @@ fun RepoDetailScreen(
                             }
                         }
                     }
+                    } // end inner Column
+                    } // end PullToRefreshBox
                 }
             }
         }

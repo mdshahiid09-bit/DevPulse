@@ -4,25 +4,39 @@ import com.devpulse.domain.model.ActivityEvent
 import com.devpulse.domain.model.AppSettings
 import com.devpulse.domain.model.AppUpdateInfo
 import com.devpulse.domain.model.AuthMethod
+import com.devpulse.domain.model.BranchComparison
+import com.devpulse.domain.model.CodeSearchItem
 import com.devpulse.domain.model.CommitDiffFile
 import com.devpulse.domain.model.CommitPushRequest
 import com.devpulse.domain.model.CommitPushResult
 import com.devpulse.domain.model.CreateRepoRequest
+import com.devpulse.domain.model.DependabotAlertSummary
 import com.devpulse.domain.model.DeviceCodeChallenge
+import com.devpulse.domain.model.DeviceFlowPollResult
 import com.devpulse.domain.model.FileContentResult
+import com.devpulse.domain.model.GistInfo
 import com.devpulse.domain.model.GitHubAccount
+import com.devpulse.domain.model.GitHubPagesInfo
+import com.devpulse.domain.model.GitHubUserSearchItem
+import com.devpulse.domain.model.GitOperationProgress
+import com.devpulse.domain.model.GitStatusSummary
 import com.devpulse.domain.model.Issue
 import com.devpulse.domain.model.IssueComment
+import com.devpulse.domain.model.LocalFileEntry
+import com.devpulse.domain.model.LocalGitCommit
+import com.devpulse.domain.model.LocalGitWorkspace
 import com.devpulse.domain.model.NotificationItem
 import com.devpulse.domain.model.PullRequest
 import com.devpulse.domain.model.PullRequestMergeMethod
 import com.devpulse.domain.model.PullRequestReviewEvent
+import com.devpulse.domain.model.RateLimitInfo
 import com.devpulse.domain.model.ReleaseInfo
 import com.devpulse.domain.model.RepoBranch
 import com.devpulse.domain.model.RepoCollaborator
 import com.devpulse.domain.model.RepoCommit
 import com.devpulse.domain.model.RepoContentItem
 import com.devpulse.domain.model.RepoSecret
+import com.devpulse.domain.model.RepoTag
 import com.devpulse.domain.model.Repository
 import com.devpulse.domain.model.TokenValidationResult
 import com.devpulse.domain.model.UpdateDownloadState
@@ -38,8 +52,8 @@ interface AuthRepository {
     fun observeActiveAccount(): Flow<GitHubAccount?>
     suspend fun loginWithPat(token: String, hostUrl: String = "https://api.github.com"): Result<TokenValidationResult>
     suspend fun startDeviceFlow(clientId: String): Result<DeviceCodeChallenge>
-    suspend fun pollDeviceFlowToken(clientId: String, deviceCode: String): Result<TokenValidationResult?>
-    suspend fun exchangeOAuthCode(clientId: String, clientSecret: String, code: String, redirectUri: String): Result<TokenValidationResult>
+    suspend fun pollDeviceFlowToken(clientId: String, deviceCode: String): Result<DeviceFlowPollResult>
+    suspend fun exchangeOAuthCode(clientId: String, code: String, redirectUri: String, codeVerifier: String): Result<TokenValidationResult>
     suspend fun switchAccount(accountId: Long): Result<Unit>
     suspend fun removeAccount(accountId: Long): Result<Unit>
     suspend fun refreshActiveAccount(): Result<GitHubAccount>
@@ -112,6 +126,60 @@ interface UpdateRepository {
 
 interface SettingsRepository {
     fun observeSettings(): Flow<AppSettings>
+    fun observeRateLimit(): Flow<RateLimitInfo>
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings)
+    suspend fun setPin(pin: String?)
+    suspend fun verifyPin(pin: String): Boolean
     suspend fun clearOfflineCache()
+    suspend fun wipeAllData()
+}
+
+interface DeveloperToolsRepository {
+    suspend fun isWatching(owner: String, repo: String): Result<Boolean>
+    suspend fun toggleWatch(owner: String, repo: String, currentlyWatching: Boolean): Result<Boolean>
+    suspend fun removeCollaborator(owner: String, repo: String, username: String): Result<Unit>
+    suspend fun getTags(owner: String, repo: String): Result<List<RepoTag>>
+    suspend fun compareBranches(owner: String, repo: String, base: String, head: String): Result<BranchComparison>
+    suspend fun updatePullRequestState(owner: String, repo: String, prNumber: Int, state: String): Result<PullRequest>
+    suspend fun deleteRelease(owner: String, repo: String, releaseId: Long): Result<Unit>
+    suspend fun putActionsSecret(owner: String, repo: String, secretName: String, plainValue: String): Result<Unit>
+    suspend fun setWorkflowEnabled(owner: String, repo: String, workflowId: Long, enabled: Boolean): Result<Unit>
+    suspend fun getDependabotAlerts(owner: String, repo: String): Result<List<DependabotAlertSummary>>
+    suspend fun getGitHubPages(owner: String, repo: String): Result<GitHubPagesInfo?>
+    suspend fun getGists(page: Int = 1): Result<List<GistInfo>>
+    suspend fun getGist(gistId: String): Result<GistInfo>
+    suspend fun createGist(description: String, isPublic: Boolean, filename: String, content: String): Result<GistInfo>
+    suspend fun updateGist(gistId: String, description: String?, filename: String, content: String): Result<GistInfo>
+    suspend fun deleteGist(gistId: String): Result<Unit>
+    suspend fun searchUsers(query: String): Result<List<GitHubUserSearchItem>>
+    suspend fun searchCode(query: String): Result<List<CodeSearchItem>>
+}
+
+interface LocalGitRepository {
+    suspend fun listWorkspaces(): List<LocalGitWorkspace>
+    fun cloneRepository(owner: String, repo: String, cloneUrl: String, branch: String? = null): Flow<GitOperationProgress>
+    suspend fun initRepository(name: String): Result<LocalGitWorkspace>
+    suspend fun deleteWorkspace(workspacePath: String): Result<Unit>
+    suspend fun getStatus(workspacePath: String): Result<GitStatusSummary>
+    suspend fun stageFile(workspacePath: String, relativePath: String): Result<Unit>
+    suspend fun stageAll(workspacePath: String): Result<Unit>
+    suspend fun unstageFile(workspacePath: String, relativePath: String): Result<Unit>
+    suspend fun commit(workspacePath: String, message: String, authorName: String, authorEmail: String): Result<String>
+    suspend fun fetch(workspacePath: String): Result<String>
+    suspend fun pull(workspacePath: String): Result<String>
+    suspend fun push(workspacePath: String): Result<String>
+    suspend fun getBranches(workspacePath: String): Result<List<String>>
+    suspend fun createBranch(workspacePath: String, branchName: String, checkout: Boolean = true): Result<Unit>
+    suspend fun checkoutBranch(workspacePath: String, branchName: String): Result<Unit>
+    suspend fun deleteBranch(workspacePath: String, branchName: String): Result<Unit>
+    suspend fun mergeBranch(workspacePath: String, branchName: String): Result<String>
+    suspend fun resolveConflict(workspacePath: String, relativePath: String, useOurs: Boolean): Result<Unit>
+    suspend fun getLog(workspacePath: String, maxCount: Int = 30): Result<List<LocalGitCommit>>
+    suspend fun getWorkingDiff(workspacePath: String): Result<String>
+    suspend fun listFiles(workspacePath: String, relativePath: String = ""): Result<List<LocalFileEntry>>
+    suspend fun readFile(workspacePath: String, relativePath: String): Result<String>
+    suspend fun writeFile(workspacePath: String, relativePath: String, content: String): Result<Unit>
+    suspend fun createFileOrDir(workspacePath: String, relativePath: String, isDir: Boolean): Result<Unit>
+    suspend fun renameFile(workspacePath: String, oldRelativePath: String, newRelativePath: String): Result<Unit>
+    suspend fun deleteFile(workspacePath: String, relativePath: String): Result<Unit>
 }

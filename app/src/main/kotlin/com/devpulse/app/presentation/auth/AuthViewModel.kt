@@ -4,9 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.devpulse.app.BuildConfig
 import com.devpulse.domain.model.DeviceCodeChallenge
+import com.devpulse.domain.model.DeviceFlowPollResult
 import com.devpulse.domain.model.GitHubAccount
 import com.devpulse.domain.repository.AuthRepository
 import com.devpulse.domain.repository.SettingsRepository
+import com.devpulse.domain.usecase.PkceChallenge
+import com.devpulse.domain.usecase.PkceGenerator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -26,7 +29,7 @@ data class AuthUiState(
     val patToken: String = "",
     val hostUrl: String = "https://api.github.com",
     val oauthClientId: String = BuildConfig.OAUTH_CLIENT_ID,
-    val oauthClientSecret: String = "",
+    val pkceChallenge: PkceChallenge? = null,
     val deviceChallenge: DeviceCodeChallenge? = null,
     val isLoading: Boolean = false,
     val isPollingDeviceFlow: Boolean = false,
@@ -79,8 +82,10 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun onClientSecretChange(value: String) {
-        _uiState.update { it.copy(oauthClientSecret = value, errorMessage = null) }
+    fun preparePkceBrowserAuth(): PkceChallenge {
+        val pkce = PkceGenerator.generate()
+        _uiState.update { it.copy(pkceChallenge = pkce, errorMessage = null) }
+        return pkce
     }
 
     fun loginWithPat(onSuccess: () -> Unit) {
@@ -141,33 +146,47 @@ class AuthViewModel @Inject constructor(
         }
     }
 
+    fun cancelDeviceFlow() {
+        pollJob?.cancel()
+        _uiState.update {
+            it.copy(isPollingDeviceFlow = false, deviceChallenge = null, statusMessage = "Device login cancelled")
+        }
+    }
+
     private fun beginDevicePolling(
         clientId: String,
         challenge: DeviceCodeChallenge,
         onAuthorized: () -> Unit
     ) {
         pollJob = viewModelScope.launch {
-            val intervalMs = (challenge.intervalSeconds.coerceAtLeast(5) + 1) * 1000L
+            var intervalSec = challenge.intervalSeconds.coerceAtLeast(5) + 1
             while (isActive) {
-                delay(intervalMs)
+                delay(intervalSec * 1000L)
                 val result = authRepository.pollDeviceFlowToken(clientId, challenge.deviceCode)
-                result.onSuccess { validated ->
-                    if (validated != null) {
-                        _uiState.update {
-                            it.copy(
-                                isPollingDeviceFlow = false,
-                                deviceChallenge = null,
-                                statusMessage = "Signed in as @${validated.account.login}"
-                            )
+                result.onSuccess { pollResult ->
+                    when (pollResult) {
+                        is DeviceFlowPollResult.Authorized -> {
+                            _uiState.update {
+                                it.copy(
+                                    isPollingDeviceFlow = false,
+                                    deviceChallenge = null,
+                                    statusMessage = "Signed in as @${pollResult.result.account.login}"
+                                )
+                            }
+                            onAuthorized()
+                            return@launch
                         }
-                        onAuthorized()
-                        return@launch
+                        DeviceFlowPollResult.SlowDown -> {
+                            intervalSec += 5
+                        }
+                        DeviceFlowPollResult.Pending -> Unit
                     }
                 }.onFailure { err ->
                     _uiState.update {
                         it.copy(
                             isPollingDeviceFlow = false,
-                            errorMessage = err.message ?: "Device authorization expired"
+                            deviceChallenge = null,
+                            errorMessage = err.message ?: "Device authorization failed"
                         )
                     }
                     return@launch
@@ -178,9 +197,10 @@ class AuthViewModel @Inject constructor(
 
     fun handleOAuthRedirectCode(code: String, onSuccess: () -> Unit) {
         val state = _uiState.value
-        if (state.oauthClientId.isBlank() || state.oauthClientSecret.isBlank()) {
+        val verifier = state.pkceChallenge?.codeVerifier
+        if (state.oauthClientId.isBlank() || verifier.isNullOrBlank()) {
             _uiState.update {
-                it.copy(errorMessage = "OAuth Client ID and Client Secret are required to exchange the callback code.")
+                it.copy(errorMessage = "OAuth Client ID and active PKCE session are required. Please start Browser OAuth from this screen.")
             }
             return
         }
@@ -188,13 +208,14 @@ class AuthViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             authRepository.exchangeOAuthCode(
                 clientId = state.oauthClientId,
-                clientSecret = state.oauthClientSecret,
                 code = code,
-                redirectUri = "devpulse://oauth-callback"
+                redirectUri = "devpulse://oauth-callback",
+                codeVerifier = verifier
             ).onSuccess { res ->
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        pkceChallenge = null,
                         statusMessage = "Signed in via browser as @${res.account.login}"
                     )
                 }

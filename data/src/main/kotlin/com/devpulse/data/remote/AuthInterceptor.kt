@@ -4,10 +4,12 @@ import com.devpulse.data.local.AccountStore
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
+import java.io.IOException
 import javax.inject.Inject
 
 class AuthInterceptor @Inject constructor(
-    private val accountStore: AccountStore
+    private val accountStore: AccountStore,
+    private val rateLimitMonitor: RateLimitMonitor
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
@@ -34,16 +36,39 @@ class AuthInterceptor @Inject constructor(
         val customHost = accountStore.getActiveHostBlocking().trimEnd('/')
         if (customHost != "https://api.github.com" && urlString.startsWith("https://api.github.com")) {
             val parsedHost = customHost.toHttpUrlOrNull()
-            if (parsedHost != null) {
-                val updatedUrl = original.url.newBuilder()
-                    .scheme(parsedHost.scheme)
-                    .host(parsedHost.host)
-                    .port(parsedHost.port)
-                    .build()
-                builder.url(updatedUrl)
+                ?: throw IOException("Invalid API host URL: $customHost")
+            val isLocalhost = parsedHost.host == "localhost" || parsedHost.host == "127.0.0.1"
+            if (parsedHost.scheme != "https" && !isLocalhost) {
+                throw IOException("Insecure HTTP API host rejected. HTTPS is required.")
             }
+            val updatedUrl = original.url.newBuilder()
+                .scheme(parsedHost.scheme)
+                .host(parsedHost.host)
+                .port(parsedHost.port)
+                .build()
+            builder.url(updatedUrl)
         }
 
-        return chain.proceed(builder.build())
+        var attempt = 0
+        var response = chain.proceed(builder.build())
+        rateLimitMonitor.updateFromHeaders(response.headers, response.code)
+
+        // Exponential backoff for transient server errors or secondary rate limits
+        while (attempt < 2 && (response.code == 429 || response.code == 502 || response.code == 503)) {
+            val retryAfterSec = response.header("Retry-After")?.toLongOrNull()?.coerceIn(1L, 5L)
+            val backoffMs = (retryAfterSec ?: (1L shl attempt)) * 1000L
+            response.close()
+            try {
+                Thread.sleep(backoffMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
+            attempt++
+            response = chain.proceed(builder.build())
+            rateLimitMonitor.updateFromHeaders(response.headers, response.code)
+        }
+
+        return response
     }
 }

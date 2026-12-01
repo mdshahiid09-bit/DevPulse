@@ -5,16 +5,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.devpulse.domain.model.AsyncState
 import com.devpulse.domain.model.CommitDiffFile
+import com.devpulse.domain.model.DependabotAlertSummary
+import com.devpulse.domain.model.GitHubPagesInfo
 import com.devpulse.domain.model.ReleaseInfo
 import com.devpulse.domain.model.RepoBranch
 import com.devpulse.domain.model.RepoCollaborator
 import com.devpulse.domain.model.RepoCommit
 import com.devpulse.domain.model.RepoContentItem
 import com.devpulse.domain.model.RepoSecret
+import com.devpulse.domain.model.RepoTag
 import com.devpulse.domain.model.RepoVisibility
 import com.devpulse.domain.model.Repository
 import com.devpulse.domain.model.UpdateRepoRequest
 import com.devpulse.domain.model.WorkflowRun
+import com.devpulse.domain.repository.DeveloperToolsRepository
 import com.devpulse.domain.repository.RepoRepository
 import com.devpulse.domain.repository.WorkflowRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -36,8 +40,15 @@ data class RepoDetailUiState(
     val selectedCommitDiff: List<CommitDiffFile>? = null,
     val runs: List<WorkflowRun> = emptyList(),
     val releases: List<ReleaseInfo> = emptyList(),
+    val tags: List<RepoTag> = emptyList(),
     val collaborators: List<RepoCollaborator> = emptyList(),
     val secrets: List<RepoSecret> = emptyList(),
+    val dependabotAlerts: List<DependabotAlertSummary> = emptyList(),
+    val dependabotNotice: String? = null,
+    val pagesInfo: GitHubPagesInfo? = null,
+    val isWatching: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val isLoadingTab: Boolean = false,
     val isBusy: Boolean = false,
     val snackbarMessage: String? = null
 )
@@ -46,7 +57,8 @@ data class RepoDetailUiState(
 class RepoDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repoRepository: RepoRepository,
-    private val workflowRepository: WorkflowRepository
+    private val workflowRepository: WorkflowRepository,
+    private val devToolsRepository: DeveloperToolsRepository
 ) : ViewModel() {
 
     val owner: String = checkNotNull(savedStateHandle["owner"])
@@ -59,18 +71,25 @@ class RepoDetailViewModel @Inject constructor(
         loadAll()
     }
 
-    fun loadAll() {
+    fun loadAll(isPullRefresh: Boolean = false) {
         viewModelScope.launch {
-            _uiState.update { it.copy(repoState = AsyncState.Loading) }
+            _uiState.update {
+                if (isPullRefresh && it.repoState is AsyncState.Success) {
+                    it.copy(isRefreshing = true)
+                } else {
+                    it.copy(repoState = AsyncState.Loading)
+                }
+            }
             repoRepository.getRepository(owner, repoName)
                 .onSuccess { repo ->
                     val branch = _uiState.value.selectedBranch.takeIf { it != "main" } ?: repo.defaultBranch
-                    _uiState.update { it.copy(repoState = AsyncState.Success(repo), selectedBranch = branch) }
+                    _uiState.update { it.copy(repoState = AsyncState.Success(repo), selectedBranch = branch, isRefreshing = false) }
                     loadBranchData(branch)
                 }
                 .onFailure { err ->
                     _uiState.update {
                         it.copy(
+                            isRefreshing = false,
                             repoState = AsyncState.Error(
                                 err.message ?: "Failed to load repository",
                                 err.stackTraceToString()
@@ -83,13 +102,15 @@ class RepoDetailViewModel @Inject constructor(
 
     fun loadBranchData(branch: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(selectedBranch = branch, currentPath = "") }
+            _uiState.update { it.copy(selectedBranch = branch, currentPath = "", isLoadingTab = true) }
             val branches = repoRepository.getBranches(owner, repoName).getOrDefault(emptyList())
             val readme = repoRepository.getReadme(owner, repoName, branch).getOrDefault("")
             val contents = repoRepository.getContents(owner, repoName, "", branch).getOrDefault(emptyList())
             val commits = repoRepository.getCommits(owner, repoName, branch).getOrDefault(emptyList())
             val runs = workflowRepository.getWorkflowRuns(owner, repoName).getOrDefault(emptyList())
             val releases = repoRepository.getReleases(owner, repoName).getOrDefault(emptyList())
+            val tags = devToolsRepository.getTags(owner, repoName).getOrDefault(emptyList())
+            val watching = devToolsRepository.isWatching(owner, repoName).getOrDefault(false)
 
             _uiState.update {
                 it.copy(
@@ -98,7 +119,10 @@ class RepoDetailViewModel @Inject constructor(
                     contents = contents,
                     commits = commits,
                     runs = runs,
-                    releases = releases
+                    releases = releases,
+                    tags = tags,
+                    isWatching = watching,
+                    isLoadingTab = false
                 )
             }
         }
@@ -146,6 +170,27 @@ class RepoDetailViewModel @Inject constructor(
                             snackbarMessage = if (nowStarred) "Starred ${current.fullName}" else "Unstarred ${current.fullName}"
                         )
                     }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(snackbarMessage = err.message ?: "Failed to update star") }
+                }
+        }
+    }
+
+    fun toggleWatch() {
+        val currentlyWatching = _uiState.value.isWatching
+        viewModelScope.launch {
+            devToolsRepository.toggleWatch(owner, repoName, currentlyWatching)
+                .onSuccess { nowWatching ->
+                    _uiState.update {
+                        it.copy(
+                            isWatching = nowWatching,
+                            snackbarMessage = if (nowWatching) "Watching $owner/$repoName" else "Unwatched $owner/$repoName"
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(snackbarMessage = err.message ?: "Failed to update watch status") }
                 }
         }
     }
@@ -220,8 +265,64 @@ class RepoDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val collabs = repoRepository.getCollaborators(owner, repoName).getOrDefault(emptyList())
             val secrets = repoRepository.getActionsSecrets(owner, repoName).getOrDefault(emptyList())
-            _uiState.update { it.copy(collaborators = collabs, secrets = secrets) }
+            val alertsRes = devToolsRepository.getDependabotAlerts(owner, repoName)
+            val pages = devToolsRepository.getGitHubPages(owner, repoName).getOrNull()
+            _uiState.update {
+                it.copy(
+                    collaborators = collabs,
+                    secrets = secrets,
+                    dependabotAlerts = alertsRes.getOrDefault(emptyList()),
+                    dependabotNotice = alertsRes.exceptionOrNull()?.message,
+                    pagesInfo = pages
+                )
+            }
         }
+    }
+
+    fun removeCollaborator(username: String) {
+        viewModelScope.launch {
+            devToolsRepository.removeCollaborator(owner, repoName, username)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            collaborators = it.collaborators.filterNot { c -> c.login == username },
+                            snackbarMessage = "Removed @$username"
+                        )
+                    }
+                }
+                .onFailure { err -> _uiState.update { it.copy(snackbarMessage = err.message) } }
+        }
+    }
+
+    fun putSecret(name: String, value: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            devToolsRepository.putActionsSecret(owner, repoName, name, value)
+                .onSuccess {
+                    _uiState.update { it.copy(isBusy = false, snackbarMessage = "Saved secret ${name.trim().uppercase()}") }
+                    loadAdminData()
+                }
+                .onFailure { err -> _uiState.update { it.copy(isBusy = false, snackbarMessage = err.message) } }
+        }
+    }
+
+    fun deleteRelease(releaseId: Long) {
+        viewModelScope.launch {
+            devToolsRepository.deleteRelease(owner, repoName, releaseId)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            releases = it.releases.filterNot { r -> r.id == releaseId },
+                            snackbarMessage = "Deleted release"
+                        )
+                    }
+                }
+                .onFailure { err -> _uiState.update { it.copy(snackbarMessage = err.message) } }
+        }
+    }
+
+    fun showSnackbar(message: String) {
+        _uiState.update { it.copy(snackbarMessage = message) }
     }
 
     fun updateVisibility(visibility: RepoVisibility) {

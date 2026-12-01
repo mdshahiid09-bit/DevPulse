@@ -14,6 +14,7 @@ import com.devpulse.domain.model.PullRequestMergeMethod
 import com.devpulse.domain.model.PullRequestReviewEvent
 import com.devpulse.domain.model.Repository
 import com.devpulse.domain.repository.AuthRepository
+import com.devpulse.domain.repository.DeveloperToolsRepository
 import com.devpulse.domain.repository.InboxRepository
 import com.devpulse.domain.repository.RepoRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,6 +39,8 @@ data class InboxUiState(
     val activeIssueComments: List<IssueComment> = emptyList(),
     val showCreatePrSheet: Boolean = false,
     val showCreateIssueSheet: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val isLoadingDetail: Boolean = false,
     val isBusy: Boolean = false,
     val snackbarMessage: String? = null
 )
@@ -47,6 +50,7 @@ class InboxViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val repoRepository: RepoRepository,
     private val inboxRepository: InboxRepository,
+    private val devToolsRepository: DeveloperToolsRepository,
     networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
@@ -68,21 +72,24 @@ class InboxViewModel @Inject constructor(
         refresh()
     }
 
-    fun refresh() {
+    fun refresh(isPullRefresh: Boolean = false) {
         viewModelScope.launch {
             val login = authRepository.observeActiveAccount().first()?.login ?: return@launch
+            _uiState.update { it.copy(isRefreshing = isPullRefresh) }
             val repos = repoRepository.fetchRepositories(perPage = 30).getOrElse {
                 repoRepository.observeCachedRepositories().first()
             }
             _uiState.update { it.copy(repos = repos) }
             val selected = _uiState.value.selectedRepo
 
-            _uiState.update {
-                it.copy(
-                    prsState = AsyncState.Loading,
-                    issuesState = AsyncState.Loading,
-                    notificationsState = AsyncState.Loading
-                )
+            if (!isPullRefresh) {
+                _uiState.update {
+                    it.copy(
+                        prsState = AsyncState.Loading,
+                        issuesState = AsyncState.Loading,
+                        notificationsState = AsyncState.Loading
+                    )
+                }
             }
 
             val prRes = if (selected != null) {
@@ -99,6 +106,7 @@ class InboxViewModel @Inject constructor(
 
             _uiState.update {
                 it.copy(
+                    isRefreshing = false,
                     prsState = prRes.fold(
                         onSuccess = { list ->
                             if (list.isEmpty()) AsyncState.Empty("No Open PRs", "Create a pull request from any branch or repo.")
@@ -129,9 +137,25 @@ class InboxViewModel @Inject constructor(
         val parts = pr.repoFullName.split("/")
         if (parts.size != 2) return
         viewModelScope.launch {
-            _uiState.update { it.copy(activePr = pr, activePrFiles = emptyList()) }
+            _uiState.update { it.copy(activePr = pr, activePrFiles = emptyList(), isLoadingDetail = true) }
             inboxRepository.getPullRequestFiles(parts[0], parts[1], pr.number)
-                .onSuccess { files -> _uiState.update { it.copy(activePrFiles = files) } }
+                .onSuccess { files -> _uiState.update { it.copy(activePrFiles = files, isLoadingDetail = false) } }
+                .onFailure { e -> _uiState.update { it.copy(isLoadingDetail = false, snackbarMessage = e.message ?: "Failed to load PR files") } }
+        }
+    }
+
+    fun closePullRequest(pr: PullRequest) {
+        val parts = pr.repoFullName.split("/")
+        if (parts.size != 2) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val nextState = if (pr.state == "open") "closed" else "open"
+            devToolsRepository.updatePullRequestState(parts[0], parts[1], pr.number, nextState)
+                .onSuccess {
+                    _uiState.update { it.copy(isBusy = false, activePr = null, snackbarMessage = "PR #${pr.number} $nextState") }
+                    refresh(isPullRefresh = true)
+                }
+                .onFailure { e -> _uiState.update { it.copy(isBusy = false, snackbarMessage = e.message) } }
         }
     }
 
@@ -196,9 +220,10 @@ class InboxViewModel @Inject constructor(
         val parts = issue.repoFullName.split("/")
         if (parts.size != 2) return
         viewModelScope.launch {
-            _uiState.update { it.copy(activeIssue = issue, activeIssueComments = emptyList()) }
+            _uiState.update { it.copy(activeIssue = issue, activeIssueComments = emptyList(), isLoadingDetail = true) }
             inboxRepository.getIssueComments(parts[0], parts[1], issue.number)
-                .onSuccess { comments -> _uiState.update { it.copy(activeIssueComments = comments) } }
+                .onSuccess { comments -> _uiState.update { it.copy(activeIssueComments = comments, isLoadingDetail = false) } }
+                .onFailure { e -> _uiState.update { it.copy(isLoadingDetail = false, snackbarMessage = e.message ?: "Failed to load comments") } }
         }
     }
 
@@ -268,7 +293,10 @@ class InboxViewModel @Inject constructor(
             inboxRepository.markNotificationRead(id)
                 .onSuccess {
                     _uiState.update { it.copy(snackbarMessage = "Marked as read") }
-                    refresh()
+                    refresh(isPullRefresh = true)
+                }
+                .onFailure { e ->
+                    _uiState.update { it.copy(snackbarMessage = e.message ?: "Failed to mark notification read") }
                 }
         }
     }

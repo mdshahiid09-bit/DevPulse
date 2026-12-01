@@ -33,3 +33,9 @@ data class TokenValidationResult(
     val account: GitHubAccount,
     val scopes: List<String>
 )
+
+sealed interface DeviceFlowPollResult {
+    data class Authorized(val result: TokenValidationResult) : DeviceFlowPollResult
+    data object Pending : DeviceFlowPollResult
+    data object SlowDown : DeviceFlowPollResult
+}

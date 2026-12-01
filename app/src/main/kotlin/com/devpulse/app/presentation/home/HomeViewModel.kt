@@ -9,6 +9,7 @@ import com.devpulse.domain.model.AppUpdateInfo
 import com.devpulse.domain.model.AsyncState
 import com.devpulse.domain.model.GitHubAccount
 import com.devpulse.domain.model.PullRequest
+import com.devpulse.domain.model.RateLimitInfo
 import com.devpulse.domain.model.Repository
 import com.devpulse.domain.model.UpdateDownloadState
 import com.devpulse.domain.model.WorkflowRun
@@ -50,6 +51,9 @@ class HomeViewModel @Inject constructor(
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
 
+    val rateLimit: StateFlow<RateLimitInfo> = settingsRepository.observeRateLimit()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RateLimitInfo())
+
     val activeAccount: StateFlow<GitHubAccount?> = authRepository.observeActiveAccount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -61,6 +65,13 @@ class HomeViewModel @Inject constructor(
 
     private val _downloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
     val downloadState: StateFlow<UpdateDownloadState> = _downloadState.asStateFlow()
+
+    private val _snackbarMessage = MutableStateFlow<String?>(null)
+    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    fun clearSnackbar() {
+        _snackbarMessage.value = null
+    }
 
     init {
         viewModelScope.launch {
@@ -132,13 +143,19 @@ class HomeViewModel @Inject constructor(
                 if (info.isUpdateAvailable) {
                     _updateInfo.value = info
                 }
+            }.onFailure { err ->
+                _snackbarMessage.value = "Update check failed: ${err.message ?: "Unknown error"}"
             }
         }
     }
 
     fun downloadUpdate() {
         val info = _updateInfo.value ?: return
-        val url = info.apkDownloadUrl ?: return
+        val url = info.apkDownloadUrl
+        if (url.isNullOrBlank()) {
+            _snackbarMessage.value = "No APK asset attached to release ${info.latestVersion}"
+            return
+        }
         val fileName = info.apkName ?: "DevPulse-${info.latestVersion}.apk"
         viewModelScope.launch {
             updateRepository.downloadApk(url, fileName).collect { state ->

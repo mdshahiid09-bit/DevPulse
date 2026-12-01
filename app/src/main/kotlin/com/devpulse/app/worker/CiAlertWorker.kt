@@ -13,6 +13,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.devpulse.app.MainActivity
 import com.devpulse.app.R
+import com.devpulse.data.local.AccountStore
 import com.devpulse.domain.repository.AuthRepository
 import com.devpulse.domain.repository.RepoRepository
 import com.devpulse.domain.repository.SettingsRepository
@@ -28,7 +29,8 @@ class CiAlertWorker @AssistedInject constructor(
     private val authRepository: AuthRepository,
     private val repoRepository: RepoRepository,
     private val workflowRepository: WorkflowRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val accountStore: AccountStore
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -39,12 +41,14 @@ class CiAlertWorker @AssistedInject constructor(
         val repos = repoRepository.fetchRepositories(perPage = 10).getOrNull() ?: return Result.retry()
         val runs = workflowRepository.getAllRecentRuns(repos).getOrNull() ?: return Result.retry()
 
-        val failedRun = runs.firstOrNull { it.conclusion == "failure" }
+        val alreadyNotified = accountStore.getNotifiedRunIds()
+        val failedRun = runs.firstOrNull { it.conclusion == "failure" && it.id !in alreadyNotified }
         if (failedRun != null) {
             postFailureNotification(
                 title = "Build failed: ${failedRun.repoFullName}",
                 body = "${failedRun.name} #${failedRun.runNumber} failed on ${failedRun.branch ?: "main"}"
             )
+            accountStore.markRunIdNotified(failedRun.id)
         }
         return Result.success()
     }

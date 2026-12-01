@@ -3,6 +3,7 @@ package com.devpulse.data.di
 import android.content.Context
 import androidx.room.Room
 import com.devpulse.core.network.NetworkMonitor
+import com.devpulse.data.git.LocalGitRepositoryImpl
 import com.devpulse.data.local.AccountStore
 import com.devpulse.data.local.DevPulseDatabase
 import com.devpulse.data.local.RepoDao
@@ -10,13 +11,16 @@ import com.devpulse.data.local.WorkflowRunDao
 import com.devpulse.data.remote.AuthInterceptor
 import com.devpulse.data.remote.GitHubApiService
 import com.devpulse.data.repository.AuthRepositoryImpl
+import com.devpulse.data.repository.DeveloperToolsRepositoryImpl
 import com.devpulse.data.repository.InboxRepositoryImpl
 import com.devpulse.data.repository.RepoRepositoryImpl
 import com.devpulse.data.repository.SettingsRepositoryImpl
 import com.devpulse.data.repository.UpdateRepositoryImpl
 import com.devpulse.data.repository.WorkflowRepositoryImpl
 import com.devpulse.domain.repository.AuthRepository
+import com.devpulse.domain.repository.DeveloperToolsRepository
 import com.devpulse.domain.repository.InboxRepository
+import com.devpulse.domain.repository.LocalGitRepository
 import com.devpulse.domain.repository.RepoRepository
 import com.devpulse.domain.repository.SettingsRepository
 import com.devpulse.domain.repository.UpdateRepository
@@ -45,6 +49,8 @@ abstract class RepositoryBindingsModule {
     @Binds @Singleton abstract fun bindInboxRepo(impl: InboxRepositoryImpl): InboxRepository
     @Binds @Singleton abstract fun bindUpdateRepo(impl: UpdateRepositoryImpl): UpdateRepository
     @Binds @Singleton abstract fun bindSettingsRepo(impl: SettingsRepositoryImpl): SettingsRepository
+    @Binds @Singleton abstract fun bindDevToolsRepo(impl: DeveloperToolsRepositoryImpl): DeveloperToolsRepository
+    @Binds @Singleton abstract fun bindLocalGitRepo(impl: LocalGitRepositoryImpl): LocalGitRepository
 }
 
 @Module
@@ -79,6 +85,9 @@ object DataModule {
     fun provideOkHttpClient(authInterceptor: AuthInterceptor): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BASIC
+            redactHeader("Authorization")
+            redactHeader("Cookie")
+            redactHeader("Set-Cookie")
         }
         return OkHttpClient.Builder()
             .addInterceptor(authInterceptor)

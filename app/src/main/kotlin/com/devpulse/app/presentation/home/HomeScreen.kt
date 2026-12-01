@@ -17,10 +17,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -34,11 +40,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +65,7 @@ import com.devpulse.core.ui.components.EmptyStateView
 import com.devpulse.core.ui.components.ErrorStateView
 import com.devpulse.core.ui.components.LanguageDotChip
 import com.devpulse.core.ui.components.OfflineBanner
+import com.devpulse.core.ui.components.RateLimitBanner
 import com.devpulse.core.ui.components.ShimmerLoadingList
 import com.devpulse.core.ui.components.VisibilityChip
 import com.devpulse.core.ui.components.WorkflowStatusBadge
@@ -69,19 +81,37 @@ fun HomeScreen(
     onOpenWorkflows: () -> Unit,
     onOpenRunDetail: (String, String, Long) -> Unit,
     onOpenInbox: () -> Unit,
+    onOpenCodeStudio: () -> Unit = {},
+    onOpenBuildStudio: () -> Unit = {},
+    onOpenGists: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.dashboardState.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val rateLimit by viewModel.rateLimit.collectAsStateWithLifecycle()
     val updateInfo by viewModel.updateInfo.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
+    val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
 
+    LaunchedEffect(snackbarMessage) {
+        snackbarMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearSnackbar()
+        }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("DevPulse") },
                 actions = {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(Icons.Rounded.Search, contentDescription = "Developer Search")
+                    }
                     IconButton(onClick = onOpenAuth) {
                         Icon(Icons.Rounded.SwapHoriz, contentDescription = "Switch Account")
                     }
@@ -98,6 +128,7 @@ fun HomeScreen(
                 isOnline = isOnline,
                 isFromCache = (state as? AsyncState.Success)?.isFromCache == true
             )
+            RateLimitBanner(rateLimit = rateLimit)
 
             when (val current = state) {
                 is AsyncState.Loading -> ShimmerLoadingList()
@@ -206,12 +237,16 @@ fun HomeScreen(
                                             Text(
                                                 text = data.account.name ?: "@${data.account.login}",
                                                 style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "@${data.account.login} • ${data.account.publicRepos} public • ${data.account.totalPrivateRepos} private",
+                                                text = "@${data.account.login} • ${data.account.publicRepos} public • ${data.account.totalPrivateRepos} private • ${data.account.followers} followers",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -229,8 +264,22 @@ fun HomeScreen(
                                     }
                                     item {
                                         AssistChip(
+                                            onClick = onOpenCodeStudio,
+                                            label = { Text("Code Studio") },
+                                            leadingIcon = { Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                        )
+                                    }
+                                    item {
+                                        AssistChip(
+                                            onClick = onOpenBuildStudio,
+                                            label = { Text("APK Build Studio") },
+                                            leadingIcon = { Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                        )
+                                    }
+                                    item {
+                                        AssistChip(
                                             onClick = onOpenWorkflows,
-                                            label = { Text("Actions & Build Logs") },
+                                            label = { Text("Actions & Logs") },
                                             leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp)) }
                                         )
                                     }
@@ -239,6 +288,13 @@ fun HomeScreen(
                                             onClick = onOpenInbox,
                                             label = { Text("Open PRs (${data.openPrs.size})") },
                                             leadingIcon = { Icon(Icons.Rounded.MergeType, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                        )
+                                    }
+                                    item {
+                                        AssistChip(
+                                            onClick = onOpenGists,
+                                            label = { Text("Gists") },
+                                            leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp)) }
                                         )
                                     }
                                 }
@@ -251,12 +307,9 @@ fun HomeScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Quick Repositories", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        "See all",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable(onClick = onOpenRepos)
-                                    )
+                                    TextButton(onClick = onOpenRepos) {
+                                        Text("See all")
+                                    }
                                 }
                             }
 
@@ -268,7 +321,7 @@ fun HomeScreen(
                                         items(data.pinnedRepos, key = { it.id }) { repo ->
                                             Card(
                                                 onClick = { onOpenRepoDetail(repo.ownerLogin, repo.name) },
-                                                modifier = Modifier.width(240.dp)
+                                                modifier = Modifier.widthIn(min = 210.dp, max = 260.dp)
                                             ) {
                                                 Column(
                                                     modifier = Modifier.padding(14.dp),
@@ -322,12 +375,9 @@ fun HomeScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Recent Workflow Builds", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        "All runs",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable(onClick = onOpenWorkflows)
-                                    )
+                                    TextButton(onClick = onOpenWorkflows) {
+                                        Text("All runs")
+                                    }
                                 }
                             }
 
@@ -361,7 +411,9 @@ fun HomeScreen(
                                                 Text(
                                                     "${run.repoFullName} • #${run.runNumber}",
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.primary
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
                                                     run.displayTitle,
@@ -372,11 +424,68 @@ fun HomeScreen(
                                                 Text(
                                                     "${run.name} (${run.branch ?: "main"})",
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                             Spacer(Modifier.width(8.dp))
                                             WorkflowStatusBadge(run.status, run.conclusion)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (data.activities.isNotEmpty()) {
+                                item {
+                                    Text("Recent Developer Activity", style = MaterialTheme.typography.titleMedium)
+                                }
+                                items(data.activities, key = { it.id }) { event ->
+                                    val parts = event.repoName.split("/")
+                                    Card(
+                                        onClick = {
+                                            if (parts.size == 2) onOpenRepoDetail(parts[0], parts[1])
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.History,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    "${event.actorLogin} • ${event.type.removeSuffix("Event")}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    event.repoName,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (event.summary.isNotBlank()) {
+                                                    Text(
+                                                        event.summary,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }

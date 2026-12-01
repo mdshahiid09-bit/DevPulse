@@ -50,6 +50,39 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
+import com.devpulse.domain.model.RateLimitInfo
+
+@Composable
+fun RateLimitBanner(
+    rateLimit: RateLimitInfo,
+    modifier: Modifier = Modifier
+) {
+    val showWarning = rateLimit.isRateLimited || (rateLimit.limit > 0 && rateLimit.remaining in 0..50)
+    AnimatedVisibility(visible = showWarning, modifier = modifier) {
+        Surface(
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    text = if (rateLimit.isRateLimited) {
+                        "GitHub API rate limit reached (0/${rateLimit.limit}). Requests will resume after reset."
+                    } else {
+                        "GitHub API rate limit low: ${rateLimit.remaining}/${rateLimit.limit} remaining"
+                    },
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun OfflineBanner(
     isOnline: Boolean,

@@ -57,6 +57,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.devpulse.core.ui.components.BuildErrorSummaryCard
 import com.devpulse.core.ui.components.BuildLogLineRow
+import com.devpulse.core.ui.components.ConfirmDangerDialog
 import com.devpulse.core.ui.components.EmptyStateView
 import com.devpulse.core.ui.components.ErrorStateView
 import com.devpulse.core.ui.components.ShimmerLoadingList
@@ -78,6 +79,8 @@ fun RunDetailScreen(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    var showCancelConfirm by remember { mutableStateOf(false) }
+    var showDeleteLogsConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.snackbarMessage) {
         uiState.snackbarMessage?.let {
@@ -103,10 +106,10 @@ fun RunDetailScreen(
                     IconButton(onClick = { viewModel.rerun(failedOnly = true) }) {
                         Icon(Icons.Rounded.Replay, contentDescription = "Re-run failed jobs")
                     }
-                    IconButton(onClick = viewModel::cancelRun) {
+                    IconButton(onClick = { showCancelConfirm = true }) {
                         Icon(Icons.Rounded.Cancel, contentDescription = "Cancel run")
                     }
-                    IconButton(onClick = viewModel::deleteLogs) {
+                    IconButton(onClick = { showDeleteLogsConfirm = true }) {
                         Icon(Icons.Rounded.Delete, contentDescription = "Delete logs")
                     }
                 }
@@ -286,5 +289,31 @@ fun RunDetailScreen(
                 }
             }
         }
+    }
+
+    if (showCancelConfirm) {
+        ConfirmDangerDialog(
+            title = "Cancel Workflow Run?",
+            message = "Stop running jobs for run #${viewModel.runId}?",
+            confirmLabel = "Cancel Run",
+            onDismiss = { showCancelConfirm = false },
+            onConfirm = {
+                showCancelConfirm = false
+                viewModel.cancelRun()
+            }
+        )
+    }
+
+    if (showDeleteLogsConfirm) {
+        ConfirmDangerDialog(
+            title = "Delete Run Logs?",
+            message = "Permanently delete logs for run #${viewModel.runId} from GitHub?",
+            confirmLabel = "Delete Logs",
+            onDismiss = { showDeleteLogsConfirm = false },
+            onConfirm = {
+                showDeleteLogsConfirm = false
+                viewModel.deleteLogs()
+            }
+        )
     }
 }

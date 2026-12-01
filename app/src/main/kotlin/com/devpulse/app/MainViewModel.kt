@@ -16,7 +16,7 @@ import javax.inject.Inject
 @HiltViewModel
 class MainViewModel @Inject constructor(
     authRepository: AuthRepository,
-    settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     val activeAccount: StateFlow<GitHubAccount?> = authRepository.observeActiveAccount()
@@ -28,4 +28,10 @@ class MainViewModel @Inject constructor(
 
     val settings: StateFlow<AppSettings> = settingsRepository.observeSettings()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
+
+    val isSettingsLoaded: StateFlow<Boolean> = settingsRepository.observeSettings()
+        .map { true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    suspend fun verifyPin(pin: String): Boolean = settingsRepository.verifyPin(pin)
 }

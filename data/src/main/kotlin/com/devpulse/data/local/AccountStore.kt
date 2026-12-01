@@ -2,6 +2,7 @@ package com.devpulse.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -22,6 +23,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.security.MessageDigest
+import java.security.SecureRandom
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -48,19 +51,31 @@ class AccountStore @Inject constructor(
     private val json: Json
 ) {
     private val encryptedPrefs: SharedPreferences by lazy {
-        runCatching {
+        createEncryptedPrefs()
+    }
+
+    private fun createEncryptedPrefs(): SharedPreferences {
+        fun build(): SharedPreferences {
             val masterKey = MasterKey.Builder(context)
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                 .build()
-            EncryptedSharedPreferences.create(
+            return EncryptedSharedPreferences.create(
                 context,
                 "devpulse_secure_tokens",
                 masterKey,
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-        }.getOrElse {
-            context.getSharedPreferences("devpulse_tokens_fallback", Context.MODE_PRIVATE)
+        }
+        return try {
+            build()
+        } catch (e: Exception) {
+            // If Keystore entry was invalidated (e.g. restore/biometric reset), clear corrupted file and recreate.
+            // Never fall back to unencrypted SharedPreferences for tokens.
+            runCatching {
+                context.deleteSharedPreferences("devpulse_secure_tokens")
+            }
+            build()
         }
     }
 
@@ -70,11 +85,23 @@ class AccountStore @Inject constructor(
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock")
+        val HAS_PIN_LOCK = booleanPreferencesKey("has_pin_lock")
+        val AUTO_LOCK_TIMEOUT = intPreferencesKey("auto_lock_timeout_seconds")
         val CI_ALERTS = booleanPreferencesKey("ci_alerts")
         val POLL_INTERVAL = intPreferencesKey("poll_interval_minutes")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val PINNED_WIDGET_REPO = stringPreferencesKey("pinned_widget_repo")
         val OAUTH_CLIENT_ID = stringPreferencesKey("custom_oauth_client_id")
+        val GIT_USER_NAME = stringPreferencesKey("git_user_name")
+        val GIT_USER_EMAIL = stringPreferencesKey("git_user_email")
+        val DEFAULT_COMMIT_TEMPLATE = stringPreferencesKey("default_commit_template")
+        val EDITOR_FONT_SIZE = intPreferencesKey("editor_font_size_sp")
+        val EDITOR_TAB_SIZE = intPreferencesKey("editor_tab_size")
+        val EDITOR_AUTO_SAVE = booleanPreferencesKey("editor_auto_save")
+        val DEFAULT_BRANCH_NAME = stringPreferencesKey("default_branch_name")
+        val DEFAULT_REPO_FULL_NAME = stringPreferencesKey("default_repo_full_name")
+        val BUILD_PREFER_RELEASE = booleanPreferencesKey("build_prefer_release")
+        val NOTIFIED_RUN_IDS = stringPreferencesKey("notified_run_ids")
     }
 
     val accountsFlow: Flow<List<GitHubAccount>> = context.devPulseDataStore.data.map { prefs ->
@@ -103,19 +130,32 @@ class AccountStore @Inject constructor(
     }
 
     val settingsFlow: Flow<AppSettings> = context.devPulseDataStore.data.map { prefs ->
-        AppSettings(
-            themeMode = runCatching {
-                ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
-            }.getOrDefault(ThemeMode.SYSTEM),
-            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
-            biometricLockEnabled = prefs[Keys.BIOMETRIC_LOCK] ?: false,
-            ciAlertsEnabled = prefs[Keys.CI_ALERTS] ?: true,
-            pollIntervalMinutes = prefs[Keys.POLL_INTERVAL] ?: 15,
-            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
-            pinnedWidgetRepoFullName = prefs[Keys.PINNED_WIDGET_REPO],
-            customOAuthClientId = prefs[Keys.OAUTH_CLIENT_ID] ?: ""
-        )
+        mapSettings(prefs)
     }
+
+    private fun mapSettings(prefs: Preferences): AppSettings = AppSettings(
+        themeMode = runCatching {
+            ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
+        }.getOrDefault(ThemeMode.SYSTEM),
+        dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
+        biometricLockEnabled = prefs[Keys.BIOMETRIC_LOCK] ?: false,
+        hasPinLock = prefs[Keys.HAS_PIN_LOCK] ?: false,
+        autoLockTimeoutSeconds = prefs[Keys.AUTO_LOCK_TIMEOUT] ?: 60,
+        ciAlertsEnabled = prefs[Keys.CI_ALERTS] ?: true,
+        pollIntervalMinutes = prefs[Keys.POLL_INTERVAL] ?: 15,
+        autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+        pinnedWidgetRepoFullName = prefs[Keys.PINNED_WIDGET_REPO],
+        customOAuthClientId = prefs[Keys.OAUTH_CLIENT_ID] ?: "",
+        gitUserName = prefs[Keys.GIT_USER_NAME] ?: "",
+        gitUserEmail = prefs[Keys.GIT_USER_EMAIL] ?: "",
+        defaultCommitTemplate = prefs[Keys.DEFAULT_COMMIT_TEMPLATE] ?: "",
+        editorFontSizeSp = prefs[Keys.EDITOR_FONT_SIZE] ?: 13,
+        editorTabSize = prefs[Keys.EDITOR_TAB_SIZE] ?: 4,
+        editorAutoSave = prefs[Keys.EDITOR_AUTO_SAVE] ?: true,
+        defaultBranchName = prefs[Keys.DEFAULT_BRANCH_NAME] ?: "main",
+        defaultRepoFullName = prefs[Keys.DEFAULT_REPO_FULL_NAME],
+        buildPreferRelease = prefs[Keys.BUILD_PREFER_RELEASE] ?: false
+    )
 
     suspend fun saveAccount(account: GitHubAccount, token: String) {
         encryptedPrefs.edit().putString("token_${account.id}", token).apply()
@@ -183,24 +223,45 @@ class AccountStore @Inject constructor(
         }
     }
 
+    suspend fun savePin(pin: String?) {
+        if (pin.isNullOrBlank()) {
+            encryptedPrefs.edit().remove("pin_hash").remove("pin_salt").apply()
+            updateSettings { it.copy(hasPinLock = false) }
+        } else {
+            val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            val hash = hashPin(pin, salt)
+            encryptedPrefs.edit()
+                .putString("pin_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
+                .putString("pin_hash", hash)
+                .apply()
+            updateSettings { it.copy(hasPinLock = true) }
+        }
+    }
+
+    fun verifyPin(pin: String): Boolean {
+        val saltStr = encryptedPrefs.getString("pin_salt", null) ?: return false
+        val expectedHash = encryptedPrefs.getString("pin_hash", null) ?: return false
+        val salt = runCatching { Base64.decode(saltStr, Base64.NO_WRAP) }.getOrNull() ?: return false
+        val actualHash = hashPin(pin, salt)
+        return MessageDigest.isEqual(actualHash.toByteArray(), expectedHash.toByteArray())
+    }
+
+    private fun hashPin(pin: String, salt: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(salt)
+        val bytes = digest.digest(pin.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }
+
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
         context.devPulseDataStore.edit { prefs ->
-            val current = AppSettings(
-                themeMode = runCatching {
-                    ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
-                }.getOrDefault(ThemeMode.SYSTEM),
-                dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
-                biometricLockEnabled = prefs[Keys.BIOMETRIC_LOCK] ?: false,
-                ciAlertsEnabled = prefs[Keys.CI_ALERTS] ?: true,
-                pollIntervalMinutes = prefs[Keys.POLL_INTERVAL] ?: 15,
-                autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
-                pinnedWidgetRepoFullName = prefs[Keys.PINNED_WIDGET_REPO],
-                customOAuthClientId = prefs[Keys.OAUTH_CLIENT_ID] ?: ""
-            )
+            val current = mapSettings(prefs)
             val updated = transform(current)
             prefs[Keys.THEME_MODE] = updated.themeMode.name
             prefs[Keys.DYNAMIC_COLOR] = updated.dynamicColor
             prefs[Keys.BIOMETRIC_LOCK] = updated.biometricLockEnabled
+            prefs[Keys.HAS_PIN_LOCK] = updated.hasPinLock
+            prefs[Keys.AUTO_LOCK_TIMEOUT] = updated.autoLockTimeoutSeconds
             prefs[Keys.CI_ALERTS] = updated.ciAlertsEnabled
             prefs[Keys.POLL_INTERVAL] = updated.pollIntervalMinutes
             prefs[Keys.AUTO_CHECK_UPDATES] = updated.autoCheckUpdates
@@ -211,7 +272,44 @@ class AccountStore @Inject constructor(
                 prefs.remove(Keys.PINNED_WIDGET_REPO)
             }
             prefs[Keys.OAUTH_CLIENT_ID] = updated.customOAuthClientId
+            prefs[Keys.GIT_USER_NAME] = updated.gitUserName
+            prefs[Keys.GIT_USER_EMAIL] = updated.gitUserEmail
+            prefs[Keys.DEFAULT_COMMIT_TEMPLATE] = updated.defaultCommitTemplate
+            prefs[Keys.EDITOR_FONT_SIZE] = updated.editorFontSizeSp
+            prefs[Keys.EDITOR_TAB_SIZE] = updated.editorTabSize
+            prefs[Keys.EDITOR_AUTO_SAVE] = updated.editorAutoSave
+            prefs[Keys.DEFAULT_BRANCH_NAME] = updated.defaultBranchName
+            val defRepo = updated.defaultRepoFullName
+            if (defRepo != null) {
+                prefs[Keys.DEFAULT_REPO_FULL_NAME] = defRepo
+            } else {
+                prefs.remove(Keys.DEFAULT_REPO_FULL_NAME)
+            }
+            prefs[Keys.BUILD_PREFER_RELEASE] = updated.buildPreferRelease
         }
+    }
+
+    suspend fun getNotifiedRunIds(): Set<Long> {
+        val raw = context.devPulseDataStore.data.first()[Keys.NOTIFIED_RUN_IDS] ?: return emptySet()
+        return raw.split(",").mapNotNull { it.toLongOrNull() }.toSet()
+    }
+
+    suspend fun markRunIdNotified(runId: Long) {
+        context.devPulseDataStore.edit { prefs ->
+            val existing = (prefs[Keys.NOTIFIED_RUN_IDS] ?: "")
+                .split(",")
+                .mapNotNull { it.toLongOrNull() }
+                .toMutableList()
+            if (runId !in existing) {
+                existing.add(0, runId)
+            }
+            prefs[Keys.NOTIFIED_RUN_IDS] = existing.take(50).joinToString(",")
+        }
+    }
+
+    suspend fun wipeAllData() {
+        encryptedPrefs.edit().clear().apply()
+        context.devPulseDataStore.edit { it.clear() }
     }
 
     private fun decodeAccounts(raw: String?): List<StoredAccountDto> {

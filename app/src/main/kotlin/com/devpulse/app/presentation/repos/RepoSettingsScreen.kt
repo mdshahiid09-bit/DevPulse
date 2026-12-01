@@ -62,6 +62,10 @@ fun RepoSettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var pendingVisibility by remember { mutableStateOf<RepoVisibility?>(null) }
+    var pendingDeleteSecret by remember { mutableStateOf<String?>(null) }
+    var pendingRemoveCollab by remember { mutableStateOf<String?>(null) }
+    var newSecretName by remember { mutableStateOf("") }
+    var newSecretValue by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         viewModel.loadAdminData()
@@ -189,7 +193,16 @@ fun RepoSettingsScreen(
                                 }
                             }
                             uiState.collaborators.forEach { collab ->
-                                Text("@${collab.login} (${collab.permission})", style = MaterialTheme.typography.bodySmall)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("@${collab.login} (${collab.permission})", style = MaterialTheme.typography.bodySmall)
+                                    IconButton(onClick = { pendingRemoveCollab = collab.login }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Remove collaborator")
+                                    }
+                                }
                             }
                         }
                     }
@@ -197,6 +210,37 @@ fun RepoSettingsScreen(
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Actions Secrets (${uiState.secrets.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Secrets are encrypted on-device with the repository's public key before upload and can never be read back.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = newSecretName,
+                                onValueChange = { newSecretName = it.uppercase() },
+                                label = { Text("Secret Name (e.g. KEYSTORE_PASSWORD)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = newSecretValue,
+                                onValueChange = { newSecretValue = it },
+                                label = { Text("Secret Value") },
+                                singleLine = true,
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    viewModel.putSecret(newSecretName, newSecretValue)
+                                    newSecretName = ""
+                                    newSecretValue = ""
+                                },
+                                enabled = newSecretName.isNotBlank() && newSecretValue.isNotBlank() && !uiState.isBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Encrypt & Save Secret")
+                            }
                             if (uiState.secrets.isEmpty()) {
                                 Text("No repository secrets configured.", style = MaterialTheme.typography.bodySmall)
                             } else {
@@ -207,10 +251,40 @@ fun RepoSettingsScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(secret.name, style = MaterialTheme.typography.bodyMedium)
-                                        IconButton(onClick = { viewModel.deleteSecret(secret.name) }) {
+                                        IconButton(onClick = { pendingDeleteSecret = secret.name }) {
                                             Icon(Icons.Rounded.Delete, contentDescription = "Delete Secret")
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Security & Pages", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            val pages = uiState.pagesInfo
+                            Text(
+                                text = if (pages?.url != null) "GitHub Pages: ${pages.url} (${pages.status ?: "active"})" else "GitHub Pages: Not configured",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (uiState.dependabotNotice != null) {
+                                Text(
+                                    text = uiState.dependabotNotice!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    text = "Dependabot Alerts: ${uiState.dependabotAlerts.size} open/recent",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                uiState.dependabotAlerts.take(3).forEach { alert ->
+                                    Text(
+                                        text = "#${alert.number} [${alert.severity}] ${alert.packageName}: ${alert.summary}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
@@ -233,6 +307,32 @@ fun RepoSettingsScreen(
                         }
                     }
                     Spacer(Modifier.height(16.dp))
+                }
+
+                pendingDeleteSecret?.let { sec ->
+                    ConfirmDangerDialog(
+                        title = "Delete Secret $sec?",
+                        message = "Workflows referencing secrets.$sec will fail until recreated.",
+                        confirmLabel = "Delete Secret",
+                        onDismiss = { pendingDeleteSecret = null },
+                        onConfirm = {
+                            viewModel.deleteSecret(sec)
+                            pendingDeleteSecret = null
+                        }
+                    )
+                }
+
+                pendingRemoveCollab?.let { login ->
+                    ConfirmDangerDialog(
+                        title = "Remove @$login?",
+                        message = "Revoke collaborator access for @$login on ${repo.fullName}?",
+                        confirmLabel = "Remove",
+                        onDismiss = { pendingRemoveCollab = null },
+                        onConfirm = {
+                            viewModel.removeCollaborator(login)
+                            pendingRemoveCollab = null
+                        }
+                    )
                 }
 
                 pendingVisibility?.let { targetVis ->
