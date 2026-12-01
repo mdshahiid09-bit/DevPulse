@@ -18,9 +18,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -84,6 +86,7 @@ fun SettingsScreen(
     val rateLimit by viewModel.rateLimit.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val storageUsage by viewModel.storageUsage.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val updateInfo by viewModel.updateInfo.collectAsStateWithLifecycle()
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
@@ -307,6 +310,49 @@ fun SettingsScreen(
                                         viewModel.setPinnedWidgetRepo(repo.fullName)
                                     }
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("In-App Downloads (${downloads.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = viewModel::refreshDownloads) { Text("Refresh") }
+                    }
+                    if (downloads.isEmpty()) {
+                        Text("No downloaded APKs, source archives, or repo files yet.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        downloads.take(10).forEach { dl ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(dl.fileName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${(dl.sizeBytes / 1024).coerceAtLeast(1)} KB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = {
+                                        if (dl.isApk) ApkInstaller.installApk(context, dl.localPath)
+                                        else ApkInstaller.openOrShareFile(context, dl.localPath, dl.mimeType)
+                                    }) {
+                                        Text(if (dl.isApk) "Install" else "Open")
+                                    }
+                                    TextButton(onClick = { viewModel.exportDownloadToPublic(dl) }) {
+                                        Text("Export")
+                                    }
+                                    androidx.compose.material3.IconButton(onClick = { viewModel.deleteDownload(dl) }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete download", modifier = Modifier.size(18.dp))
+                                    }
+                                }
                             }
                         }
                     }

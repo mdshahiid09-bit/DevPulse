@@ -22,9 +22,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Settings
@@ -36,6 +39,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,12 +70,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.devpulse.app.updater.ApkInstaller
 import com.devpulse.core.theme.LocalDevPulseColors
 import com.devpulse.core.theme.MonospaceCodeStyle
 import com.devpulse.core.ui.components.EmptyStateView
@@ -80,6 +86,7 @@ import com.devpulse.core.ui.components.ShimmerLoadingList
 import com.devpulse.core.ui.components.VisibilityChip
 import com.devpulse.core.ui.components.WorkflowStatusBadge
 import com.devpulse.domain.model.AsyncState
+import com.devpulse.domain.model.InAppDownloadState
 import com.devpulse.domain.model.RepoContentItem
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,6 +101,7 @@ fun RepoDetailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showBranchMenu by remember { mutableStateOf(false) }
@@ -155,6 +163,79 @@ fun RepoDetailScreen(
                     Column(modifier = Modifier.fillMaxSize()) {
                     if (uiState.isLoadingTab) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    when (val dl = uiState.downloadState) {
+                        InAppDownloadState.Idle -> Unit
+                        is InAppDownloadState.Downloading -> {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Downloading ${dl.fileName} (${dl.progressPercent}%)", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    LinearProgressIndicator(
+                                        progress = { (dl.progressPercent / 100f).coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                        is InAppDownloadState.Completed -> {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "Downloaded: ${dl.item.fileName} (${dl.item.sizeBytes / 1024} KB)",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(onClick = viewModel::dismissDownloadBanner, modifier = Modifier.size(24.dp)) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (dl.item.isApk) {
+                                            Button(onClick = { ApkInstaller.installApk(context, dl.item.localPath) }) {
+                                                Icon(Icons.Rounded.InstallMobile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Install APK")
+                                            }
+                                        } else {
+                                            Button(onClick = { ApkInstaller.openOrShareFile(context, dl.item.localPath, dl.item.mimeType) }) {
+                                                Text("Open / Share")
+                                            }
+                                        }
+                                        OutlinedButton(onClick = { viewModel.exportToPublicDownloads(dl.item) }) {
+                                            Text("Save to Downloads")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        is InAppDownloadState.Failed -> {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(dl.message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = viewModel::dismissDownloadBanner) { Text("Dismiss") }
+                                }
+                            }
+                        }
                     }
                     Column(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -266,6 +347,24 @@ fun RepoDetailScreen(
                                         StatItem("Watchers", repo.watchersCount.toString())
                                     }
                                 }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.downloadSourceArchive("zipball") },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Source ZIP", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { viewModel.downloadSourceArchive("tarball") },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Source TAR.GZ", maxLines = 1)
+                                    }
+                                }
                                 Text("README", style = MaterialTheme.typography.titleMedium)
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Text(
@@ -356,9 +455,12 @@ fun RepoDetailScreen(
                                                             MaterialTheme.colorScheme.onSurfaceVariant
                                                         }
                                                     )
-                                                    Text(item.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                                    Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                     if (item.type == RepoContentItem.ContentType.FILE) {
                                                         Text("${item.size} B", style = MaterialTheme.typography.labelSmall)
+                                                        IconButton(onClick = { viewModel.downloadRepoFile(item) }) {
+                                                            Icon(Icons.Rounded.Download, contentDescription = "Download ${item.name}", modifier = Modifier.size(18.dp))
+                                                        }
                                                     }
                                                 }
                                             }
@@ -473,10 +575,35 @@ fun RepoDetailScreen(
                                                         Text(rel.body, style = MaterialTheme.typography.bodySmall, maxLines = 4)
                                                     }
                                                     if (rel.assets.isNotEmpty()) {
-                                                        Text(
-                                                            "Assets: ${rel.assets.joinToString { it.name }}",
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            color = MaterialTheme.colorScheme.primary
+                                                        Text("Release Assets", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                                        rel.assets.forEach { asset ->
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Column(modifier = Modifier.weight(1f)) {
+                                                                    Text(asset.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                                    Text("${(asset.sizeBytes / 1024).coerceAtLeast(1)} KB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                                }
+                                                                OutlinedButton(onClick = { viewModel.downloadReleaseAsset(asset) }) {
+                                                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                                    Spacer(Modifier.width(4.dp))
+                                                                    Text("Download")
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        AssistChip(
+                                                            onClick = { viewModel.downloadSourceArchive("zipball", rel.tagName) },
+                                                            label = { Text("Source (zip)") },
+                                                            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                                        )
+                                                        AssistChip(
+                                                            onClick = { viewModel.downloadSourceArchive("tarball", rel.tagName) },
+                                                            label = { Text("Source (tar.gz)") },
+                                                            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                                         )
                                                     }
                                                 }

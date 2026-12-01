@@ -6,7 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.devpulse.domain.model.AsyncState
 import com.devpulse.domain.model.CommitDiffFile
 import com.devpulse.domain.model.DependabotAlertSummary
+import com.devpulse.domain.model.DownloadItem
 import com.devpulse.domain.model.GitHubPagesInfo
+import com.devpulse.domain.model.InAppDownloadState
+import com.devpulse.domain.model.ReleaseAsset
 import com.devpulse.domain.model.ReleaseInfo
 import com.devpulse.domain.model.RepoBranch
 import com.devpulse.domain.model.RepoCollaborator
@@ -19,6 +22,7 @@ import com.devpulse.domain.model.Repository
 import com.devpulse.domain.model.UpdateRepoRequest
 import com.devpulse.domain.model.WorkflowRun
 import com.devpulse.domain.repository.DeveloperToolsRepository
+import com.devpulse.domain.repository.DownloadRepository
 import com.devpulse.domain.repository.RepoRepository
 import com.devpulse.domain.repository.WorkflowRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -50,6 +54,7 @@ data class RepoDetailUiState(
     val isRefreshing: Boolean = false,
     val isLoadingTab: Boolean = false,
     val isBusy: Boolean = false,
+    val downloadState: InAppDownloadState = InAppDownloadState.Idle,
     val snackbarMessage: String? = null
 )
 
@@ -58,7 +63,8 @@ class RepoDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repoRepository: RepoRepository,
     private val workflowRepository: WorkflowRepository,
-    private val devToolsRepository: DeveloperToolsRepository
+    private val devToolsRepository: DeveloperToolsRepository,
+    private val downloadRepository: DownloadRepository
 ) : ViewModel() {
 
     val owner: String = checkNotNull(savedStateHandle["owner"])
@@ -323,6 +329,48 @@ class RepoDetailViewModel @Inject constructor(
 
     fun showSnackbar(message: String) {
         _uiState.update { it.copy(snackbarMessage = message) }
+    }
+
+    fun downloadReleaseAsset(asset: ReleaseAsset) {
+        val url = "https://api.github.com/repos/$owner/$repoName/releases/assets/${asset.id}"
+        startDownload(url = url, fileName = asset.name, mimeType = asset.contentType)
+    }
+
+    fun downloadSourceArchive(format: String, ref: String = _uiState.value.selectedBranch) {
+        val ext = if (format == "zipball") "zip" else "tar.gz"
+        val cleanRef = ref.replace("/", "-")
+        val url = "https://api.github.com/repos/$owner/$repoName/$format/$ref"
+        startDownload(url = url, fileName = "$repoName-$cleanRef.$ext", mimeType = null)
+    }
+
+    fun downloadRepoFile(item: RepoContentItem) {
+        val url = item.downloadUrl
+            ?: "https://api.github.com/repos/$owner/$repoName/contents/${item.path}?ref=${_uiState.value.selectedBranch}"
+        startDownload(url = url, fileName = item.name, mimeType = null)
+    }
+
+    private fun startDownload(url: String, fileName: String, mimeType: String?) {
+        viewModelScope.launch {
+            downloadRepository.downloadFile(url = url, fileName = fileName, mimeType = mimeType)
+                .collect { dl ->
+                    _uiState.update { it.copy(downloadState = dl) }
+                    if (dl is InAppDownloadState.Failed) {
+                        _uiState.update { it.copy(snackbarMessage = dl.message) }
+                    }
+                }
+        }
+    }
+
+    fun exportToPublicDownloads(item: DownloadItem) {
+        viewModelScope.launch {
+            downloadRepository.exportToPublicDownloads(item.localPath, item.fileName, item.mimeType)
+                .onSuccess { msg -> _uiState.update { it.copy(snackbarMessage = msg) } }
+                .onFailure { err -> _uiState.update { it.copy(snackbarMessage = err.message) } }
+        }
+    }
+
+    fun dismissDownloadBanner() {
+        _uiState.update { it.copy(downloadState = InAppDownloadState.Idle) }
     }
 
     fun updateVisibility(visibility: RepoVisibility) {

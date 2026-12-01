@@ -52,4 +52,37 @@ object ApkInstaller {
         context.startActivity(intent)
         return true
     }
+
+    fun openOrShareFile(context: Context, filePath: String, mimeType: String? = null) {
+        val file = File(filePath)
+        if (!file.exists()) return
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val resolvedMime = mimeType ?: when {
+            file.name.endsWith(".apk", true) -> "application/vnd.android.package-archive"
+            file.name.endsWith(".zip", true) -> "application/zip"
+            file.name.endsWith(".tar.gz", true) || file.name.endsWith(".tgz", true) -> "application/gzip"
+            else -> "*/*"
+        }
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, resolvedMime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            context.startActivity(viewIntent)
+        }.onFailure {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = resolvedMime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "Open / Share ${file.name}").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+    }
 }

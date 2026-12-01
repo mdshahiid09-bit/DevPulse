@@ -7,12 +7,14 @@ import com.devpulse.app.BuildConfig
 import com.devpulse.core.network.NetworkMonitor
 import com.devpulse.domain.model.AppSettings
 import com.devpulse.domain.model.AppUpdateInfo
+import com.devpulse.domain.model.DownloadItem
 import com.devpulse.domain.model.GitHubAccount
 import com.devpulse.domain.model.RateLimitInfo
 import com.devpulse.domain.model.Repository
 import com.devpulse.domain.model.ThemeMode
 import com.devpulse.domain.model.UpdateDownloadState
 import com.devpulse.domain.repository.AuthRepository
+import com.devpulse.domain.repository.DownloadRepository
 import com.devpulse.domain.repository.RepoRepository
 import com.devpulse.domain.repository.SettingsRepository
 import com.devpulse.domain.repository.UpdateRepository
@@ -41,6 +43,7 @@ class SettingsViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val repoRepository: RepoRepository,
     private val updateRepository: UpdateRepository,
+    private val downloadRepository: DownloadRepository,
     networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
@@ -61,6 +64,9 @@ class SettingsViewModel @Inject constructor(
     private val _storageUsage = MutableStateFlow(StorageUsageInfo())
     val storageUsage: StateFlow<StorageUsageInfo> = _storageUsage.asStateFlow()
 
+    private val _downloads = MutableStateFlow<List<DownloadItem>>(emptyList())
+    val downloads: StateFlow<List<DownloadItem>> = _downloads.asStateFlow()
+
     private val _updateInfo = MutableStateFlow<AppUpdateInfo?>(null)
     val updateInfo: StateFlow<AppUpdateInfo?> = _updateInfo.asStateFlow()
 
@@ -75,6 +81,33 @@ class SettingsViewModel @Inject constructor(
 
     init {
         refreshStorageUsage()
+        refreshDownloads()
+    }
+
+    fun refreshDownloads() {
+        viewModelScope.launch {
+            _downloads.value = downloadRepository.listDownloads()
+        }
+    }
+
+    fun deleteDownload(item: DownloadItem) {
+        viewModelScope.launch {
+            downloadRepository.deleteDownload(item.localPath)
+                .onSuccess {
+                    refreshDownloads()
+                    refreshStorageUsage()
+                    _snackbarMessage.value = "Deleted ${item.fileName}"
+                }
+                .onFailure { err -> _snackbarMessage.value = err.message }
+        }
+    }
+
+    fun exportDownloadToPublic(item: DownloadItem) {
+        viewModelScope.launch {
+            downloadRepository.exportToPublicDownloads(item.localPath, item.fileName, item.mimeType)
+                .onSuccess { msg -> _snackbarMessage.value = msg }
+                .onFailure { err -> _snackbarMessage.value = err.message }
+        }
     }
 
     fun refreshStorageUsage() {

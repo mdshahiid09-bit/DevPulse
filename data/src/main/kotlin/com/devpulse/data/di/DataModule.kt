@@ -12,6 +12,7 @@ import com.devpulse.data.remote.AuthInterceptor
 import com.devpulse.data.remote.GitHubApiService
 import com.devpulse.data.repository.AuthRepositoryImpl
 import com.devpulse.data.repository.DeveloperToolsRepositoryImpl
+import com.devpulse.data.repository.DownloadRepositoryImpl
 import com.devpulse.data.repository.InboxRepositoryImpl
 import com.devpulse.data.repository.RepoRepositoryImpl
 import com.devpulse.data.repository.SettingsRepositoryImpl
@@ -19,6 +20,7 @@ import com.devpulse.data.repository.UpdateRepositoryImpl
 import com.devpulse.data.repository.WorkflowRepositoryImpl
 import com.devpulse.domain.repository.AuthRepository
 import com.devpulse.domain.repository.DeveloperToolsRepository
+import com.devpulse.domain.repository.DownloadRepository
 import com.devpulse.domain.repository.InboxRepository
 import com.devpulse.domain.repository.LocalGitRepository
 import com.devpulse.domain.repository.RepoRepository
@@ -51,6 +53,7 @@ abstract class RepositoryBindingsModule {
     @Binds @Singleton abstract fun bindSettingsRepo(impl: SettingsRepositoryImpl): SettingsRepository
     @Binds @Singleton abstract fun bindDevToolsRepo(impl: DeveloperToolsRepositoryImpl): DeveloperToolsRepository
     @Binds @Singleton abstract fun bindLocalGitRepo(impl: LocalGitRepositoryImpl): LocalGitRepository
+    @Binds @Singleton abstract fun bindDownloadRepo(impl: DownloadRepositoryImpl): DownloadRepository
 }
 
 @Module

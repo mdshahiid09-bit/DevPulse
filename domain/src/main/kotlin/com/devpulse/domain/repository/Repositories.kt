@@ -13,7 +13,9 @@ import com.devpulse.domain.model.CreateRepoRequest
 import com.devpulse.domain.model.DependabotAlertSummary
 import com.devpulse.domain.model.DeviceCodeChallenge
 import com.devpulse.domain.model.DeviceFlowPollResult
+import com.devpulse.domain.model.DownloadItem
 import com.devpulse.domain.model.FileContentResult
+import com.devpulse.domain.model.InAppDownloadState
 import com.devpulse.domain.model.GistInfo
 import com.devpulse.domain.model.GitHubAccount
 import com.devpulse.domain.model.GitHubPagesInfo
@@ -182,4 +184,16 @@ interface LocalGitRepository {
     suspend fun createFileOrDir(workspacePath: String, relativePath: String, isDir: Boolean): Result<Unit>
     suspend fun renameFile(workspacePath: String, oldRelativePath: String, newRelativePath: String): Result<Unit>
     suspend fun deleteFile(workspacePath: String, relativePath: String): Result<Unit>
+}
+
+interface DownloadRepository {
+    fun downloadFile(
+        url: String,
+        fileName: String,
+        mimeType: String? = null,
+        useAuthHeader: Boolean = true
+    ): Flow<InAppDownloadState>
+    suspend fun listDownloads(): List<DownloadItem>
+    suspend fun deleteDownload(localPath: String): Result<Unit>
+    suspend fun exportToPublicDownloads(localPath: String, fileName: String, mimeType: String): Result<String>
 }
